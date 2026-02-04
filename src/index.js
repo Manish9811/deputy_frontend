@@ -6,7 +6,7 @@ import reportWebVitals from './reportWebVitals';
 import { GlobalContext } from './GlobalContext/GlobalContext';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
-export const backendUrl = 'http://localhost:4001'
+export const backendUrl = 'http://localhost:4000'
 root.render(
   <>
   <GlobalContext>

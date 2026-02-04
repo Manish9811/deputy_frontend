@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import {
     Home,
     Clock,
     CalendarDays,
     MessageSquare,
     Settings,
+    Group
 } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -12,11 +13,12 @@ export default function Nav() {
     const [active, setActive] = useState("Home");
 
     const items = [
-        { label: "Home", icon: Home, link: 'dashboard' },
-        { label: "WorkingHours", icon: Clock, link: "workingHours" },
-        { label: "Schedule", icon: CalendarDays, link: 'schedule' },
-        { label: "Message", icon: MessageSquare },
-        { label: "Setting", icon: Settings },
+        { label: "Home", icon: Home, link: '', access : "public" },
+        { label: "WorkingHours", icon: Clock, link: "workingHours" , access : "public"},
+        { label: "Schedule", icon: CalendarDays, link: 'schedule',access : "public" },
+        { label: "Message", icon: MessageSquare ,access : "public"},
+        { label: "Team", icon: Group,  link:'team', access : "admin" },
+        { label: "Setting", icon: Settings, link:'setting',access : "public" },
     ];
 
     return (

@@ -1,21 +1,23 @@
-import React, { useMemo, useState } from "react";
+import React, { useContext, useEffect, useMemo, useState } from "react";
+import { Context } from "../GlobalContext/GlobalContext";
+import UpdateScheduleForm from "../Components/updateScheduleForm";
+import { toast } from "react-toastify";
+import axios, { all } from "axios";
+import { backendUrl } from "..";
 
-function pad2(n) {
-    return String(n).padStart(2, "0");
-}
+/* -------------------- Helpers -------------------- */
 
 function formatDateParts(isoDate) {
-    // isoDate: "2026-01-30"
     const d = new Date(isoDate + "T00:00:00");
-    const dayName = d.toLocaleDateString(undefined, { weekday: "long" });
-    const monthName = d.toLocaleDateString(undefined, { month: "short" });
-    const day = d.getDate();
-    const year = d.getFullYear();
-    return { dayName, monthName, day, year };
+    return {
+        dayName: d.toLocaleDateString(undefined, { weekday: "long" }),
+        monthName: d.toLocaleDateString(undefined, { month: "short" }),
+        day: d.getDate(),
+        year: d.getFullYear(),
+    };
 }
 
 function timeToMinutes(t) {
-    // "09:30" -> minutes
     const [h, m] = t.split(":").map(Number);
     return h * 60 + m;
 }
@@ -28,13 +30,7 @@ function minutesToHoursLabel(mins) {
     return `${h}h ${m}m`;
 }
 
-function calcShiftMinutes(start, end) {
-    // start/end "HH:MM"
-    const s = timeToMinutes(start);
-    const e = timeToMinutes(end);
-    // simple assumption: same day, end is after start
-    return Math.max(0, e - s);
-}
+/* -------------------- UI Components -------------------- */
 
 function StatusBadge({ status }) {
     const map = {
@@ -42,6 +38,9 @@ function StatusBadge({ status }) {
         Pending: "bg-yellow-100 text-yellow-700 border-yellow-200",
         Rejected: "bg-red-100 text-red-700 border-red-200",
     };
+
+
+
     return (
         <span
             className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${map[status] || "bg-gray-100 text-gray-700 border-gray-200"
@@ -52,105 +51,101 @@ function StatusBadge({ status }) {
     );
 }
 
-export default function Schedule() {
-    // Demo data (replace with your API later)
-    const [rows] = useState([
-        {
-            id: "t1",
-            date: "2026-01-27",
-            place: "Parramatta Store",
-            startTime: "11:30",
-            endTime: "16:00",
-            status: "Approved",
-        },
-        {
-            id: "t2",
-            date: "2026-01-28",
-            place: "Parramatta Store",
-            startTime: "11:30",
-            endTime: "16:00",
-            status: "Pending",
-        },
-        {
-            id: "t3",
-            date: "2026-01-29",
-            place: "Auburn Site",
-            startTime: "10:00",
-            endTime: "15:30",
-            status: "Approved",
-        },
-        {
-            id: "t4",
-            date: "2026-01-30",
-            place: "Chester Hill Site",
-            startTime: "12:00",
-            endTime: "16:00",
-            status: "Rejected",
-        },
-    ]);
+function Info({ label, value, mono }) {
+    return (
+        <div className="rounded-xl bg-gray-50 p-3 border border-gray-200">
+            <p className="text-[11px] text-gray-500">{label}</p>
+            <p className={`mt-1 text-sm font-semibold ${mono ? "font-mono" : ""}`}>
+                {value}
+            </p>
+        </div>
+    );
+}
 
-    // Filters
-    const today = new Date();
-    const [year, setYear] = useState(String(today.getFullYear()));
-    const [month, setMonth] = useState(String(today.getMonth() + 1)); // 1-12
+/* -------------------- Main Component -------------------- */
 
-    const availableYears = useMemo(() => {
-        const set = new Set(rows.map((r) => String(new Date(r.date).getFullYear())));
-        return Array.from(set).sort();
-    }, [rows]);
+export default function StaffSchedule() {
+    const [allWorkers, setAllworkers] = useState([]);
+    const [isWorkers, setIsWorkers] = useState(false);
+    const [allShifts, setAllShifts] = useState([])
 
-    const filtered = useMemo(() => {
-        return rows
-            .filter((r) => {
-                const d = new Date(r.date + "T00:00:00");
-                const y = String(d.getFullYear());
-                const m = String(d.getMonth() + 1);
-                return y === year && m === month;
-            })
-            .map((r) => {
-                const minutes = calcShiftMinutes(r.startTime, r.endTime);
-                return { ...r, minutes };
-            })
-            .sort((a, b) => (a.date > b.date ? -1 : 1));
-    }, [rows, year, month]);
+    useEffect(() => {
 
-    const totals = useMemo(() => {
-        const totalMin = filtered.reduce((sum, r) => sum + r.minutes, 0);
-        const approvedMin = filtered
-            .filter((r) => r.status === "Approved")
-            .reduce((sum, r) => sum + r.minutes, 0);
-        const pendingMin = filtered
-            .filter((r) => r.status === "Pending")
-            .reduce((sum, r) => sum + r.minutes, 0);
-        return { totalMin, approvedMin, pendingMin };
-    }, [filtered]);
+        async function fetchUsers() {
+            try {
+                const fetchingWorkers = await axios.get(`${backendUrl}/api/manager/shifts/viewAllWorkers`, { withCredentials: true });
+                setAllworkers(() => [...fetchingWorkers.data.message])
+                console.log(fetchingWorkers.data.message.length)
+                if (fetchingWorkers.data.message.length >= 1) return setIsWorkers(true)
+                else return setIsWorkers(false)
 
-    // Simple weekly grouping (ISO week-ish: uses local week boundaries)
-    const byWeek = useMemo(() => {
-        const map = new Map();
-        for (const r of filtered) {
-            const d = new Date(r.date + "T00:00:00");
-            const weekStart = new Date(d);
-            const day = weekStart.getDay(); // 0 Sun..6 Sat
-            const diff = (day + 6) % 7; // make Monday start (0)
-            weekStart.setDate(weekStart.getDate() - diff);
-
-            const key = weekStart.toISOString().slice(0, 10);
-            map.set(key, (map.get(key) || 0) + r.minutes);
+            }
+            catch (err) {
+                toast.error("Something went wrong")
+            }
         }
-        return Array.from(map.entries())
-            .map(([weekStart, minutes]) => ({ weekStart, minutes }))
-            .sort((a, b) => (a.weekStart > b.weekStart ? -1 : 1));
-    }, [filtered]);
+        loginUserData.role == "admin" && fetchUsers()
+    }, [])
+
+    useEffect(() => {
+
+        async function fetchWorkersShift() {
+            try {
+                const fetchingWorkers = await axios.get(`${backendUrl}/api/shifts/getUpcomingShift`, { withCredentials: true });
+                console.log(fetchingWorkers.data.message);
+                setAllShifts(() => [...fetchingWorkers.data.message])
+
+            }
+            catch (err) {
+                console.log(err.response)
+                toast.error("Something went wrong")
+            }
+        }
+        fetchWorkersShift()
+    }, [])
+
+    const { loginUserData, schedules = [] } = useContext(Context);
+    const [showForm, setShowForm] = useState(false);
+
+    // Example filter (customize as needed)
+    const filtered = useMemo(() => {
+        return schedules.map((s) => ({
+            ...s,
+            minutes: timeToMinutes(s.endTime) - timeToMinutes(s.startTime),
+        }));
+    }, [schedules]);
 
     return (
         <div className="px-4 py-6">
+            {showForm && (
+                <UpdateScheduleForm changeformStatus={setShowForm} allWorkers={allWorkers} />
+            )}
 
-            {/* Desktop table */}
+            {/* Admin Button */}
+            {loginUserData?.role === "admin" && (
+                <button
+                    onClick={() => {
+                        if (!isWorkers) return toast.error("Workers not found")
+                        else setShowForm(true)
+                    }}
+                    className="px-6 py-3 rounded-lg bg-gradient-to-r from-indigo-500 to-purple-600 
+                     text-white font-semibold shadow-md 
+                     hover:from-indigo-600 hover:to-purple-700 
+                     hover:shadow-lg 
+                     active:scale-95 
+                     transition-all duration-200"
+                >
+                    Add staff schedule
+                </button>
+            )}
+
+            {/* ---------------- Desktop Table ---------------- */}
             <div className="mt-6 hidden md:block bg-white rounded-2xl border shadow-sm overflow-hidden">
                 <div className="px-5 py-4 border-b">
                     <p className="font-semibold">Timesheets</p>
-                    <p className="text-sm text-gray-500">All shifts for selected month</p>
+                    <p className="text-sm text-gray-500">
+                        All shifts for selected period
+                    </p>
                 </div>
 
                 <table className="w-full">
@@ -167,29 +162,39 @@ export default function Schedule() {
                     </thead>
 
                     <tbody>
-                        {filtered.length === 0 ? (
+                        {allShifts.length === 0 ? (
                             <tr>
-                                <td className="px-5 py-6 text-sm text-gray-500" colSpan={7}>
-                                    No shifts found for this month.
+                                <td colSpan={7} className="px-5 py-6 text-sm text-gray-500">
+                                    No shifts found.
                                 </td>
                             </tr>
                         ) : (
-                            filtered.map((r) => {
-                                const { dayName, monthName, day, year } = formatDateParts(r.date);
+                            allShifts.map((r) => {
+                                const dateStr = r.createdAt;
+                                const d = new Date(dateStr);
+
+                                // UTC values (because the string ends with Z)
+                                const year = d.getUTCFullYear();
+                                const month = d.getUTCMonth() + 1; // 0-based, so add 1
+                                const day = d.getUTCDate();
+                                const hours = d.getUTCHours();
+
+                              
+
                                 return (
                                     <tr key={r.id} className="border-t">
-                                        <td className="px-5 py-4 text-sm font-medium">{dayName}</td>
-                                        <td className="px-5 py-4 text-sm text-gray-700">
-                                            {monthName} {day}, {year}
+                                        <td className="px-5 py-4 font-medium">{day}</td>
+                                        <td className="px-5 py-4 text-gray-700">
+                                            {month} : {day} : {year}
                                         </td>
-                                        <td className="px-5 py-4 text-sm text-gray-700">{r.place}</td>
-                                        <td className="px-5 py-4 text-sm font-mono">{r.startTime}</td>
-                                        <td className="px-5 py-4 text-sm font-mono">{r.endTime}</td>
-                                        <td className="px-5 py-4 text-sm font-semibold">
+                                        <td className="px-5 py-4">{r.workplace}</td>
+                                        <td className="px-5 py-4 font-mono">{r.startTime}</td>
+                                        <td className="px-5 py-4 font-mono">{r.endTime}</td>
+                                        <td className="px-5 py-4 font-semibold">
                                             {minutesToHoursLabel(r.minutes)}
                                         </td>
                                         <td className="px-5 py-4">
-                                            <StatusBadge status={r.status} />
+                                            <StatusBadge status={"Upcoming shift"} />
                                         </td>
                                     </tr>
                                 );
@@ -199,58 +204,40 @@ export default function Schedule() {
                 </table>
             </div>
 
-            {/* Mobile cards */}
+            {/* ---------------- Mobile Cards ---------------- */}
             <div className="mt-6 md:hidden space-y-3">
-                {filtered.length === 0 ? (
-                    <div className="bg-white rounded-2xl border shadow-sm p-4 text-sm text-gray-500">
-                        No shifts found for this month.
-                    </div>
-                ) : (
-                    filtered.map((r) => {
-                        const { dayName, monthName, day, year } = formatDateParts(r.date);
-                        return (
-                            <div key={r.id} className="bg-white rounded-2xl border shadow-sm p-4">
-                                <div className="flex items-start justify-between gap-3">
-                                    <div>
-                                        <p className="font-semibold text-gray-900">{dayName}</p>
-                                        <p className="text-sm text-gray-500">
-                                            {monthName} {day}, {year}
-                                        </p>
-                                    </div>
-                                    <StatusBadge status={r.status} />
-                                </div>
+                {filtered.map((r) => {
+                    const { dayName, monthName, day, year } =
+                        formatDateParts(r.date);
 
-                                <div className="mt-3 grid grid-cols-2 gap-3">
-                                    <Info label="Place" value={r.place} />
-                                    <Info label="Hours" value={minutesToHoursLabel(r.minutes)} />
-                                    <Info label="Start" value={r.startTime} mono />
-                                    <Info label="End" value={r.endTime} mono />
+                    return (
+                        <div
+                            key={r.id}
+                            className="bg-white rounded-2xl border shadow-sm p-4"
+                        >
+                            <div className="flex justify-between">
+                                <div>
+                                    <p className="font-semibold">{dayName}</p>
+                                    <p className="text-sm text-gray-500">
+                                        {monthName} {day}, {year}
+                                    </p>
                                 </div>
+                                <StatusBadge status={r.status} />
                             </div>
-                        );
-                    })
-                )}
+
+                            <div className="mt-3 grid grid-cols-2 gap-3">
+                                <Info label="Place" value={r.place} />
+                                <Info
+                                    label="Hours"
+                                    value={minutesToHoursLabel(r.minutes)}
+                                />
+                                <Info label="Start" value={r.startTime} mono />
+                                <Info label="End" value={r.endTime} mono />
+                            </div>
+                        </div>
+                    );
+                })}
             </div>
-        </div>
-    );
-}
-
-function MiniStat({ title, value }) {
-    return (
-        <div className="rounded-2xl border border-gray-200 bg-white px-3 py-2">
-            <p className="text-[11px] text-gray-500">{title}</p>
-            <p className="font-semibold text-gray-900">{value}</p>
-        </div>
-    );
-}
-
-function Info({ label, value, mono }) {
-    return (
-        <div className="rounded-xl bg-gray-50 p-3 border border-gray-200">
-            <p className="text-[11px] text-gray-500">{label}</p>
-            <p className={`mt-1 text-sm font-semibold ${mono ? "font-mono" : ""}`}>
-                {value}
-            </p>
         </div>
     );
 }

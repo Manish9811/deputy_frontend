@@ -1,5 +1,8 @@
-import React, { useMemo, useState } from "react";
-
+import React, { useContext, useEffect, useMemo, useState } from "react";
+import { Context } from "../GlobalContext/GlobalContext";
+import axios from "axios";
+import { backendUrl } from "..";
+import { toast } from "react-toastify";
 function pad2(n) {
     return String(n).padStart(2, "0");
 }
@@ -53,95 +56,66 @@ function StatusBadge({ status }) {
 }
 
 export default function WorkingHours() {
+    const { loginUserData } = useContext(Context);
+    const isAdmin = loginUserData.role == 'admin' ? true : false
+
     // Demo data (replace with your API later)
-    const [rows] = useState([
-        {
-            id: "t1",
-            date: "2026-01-27",
-            place: "Parramatta Store",
-            startTime: "11:30",
-            endTime: "16:00",
-            status: "Approved",
-        },
-        {
-            id: "t2",
-            date: "2026-01-28",
-            place: "Parramatta Store",
-            startTime: "11:30",
-            endTime: "16:00",
-            status: "Pending",
-        },
-        {
-            id: "t3",
-            date: "2026-01-29",
-            place: "Auburn Site",
-            startTime: "10:00",
-            endTime: "15:30",
-            status: "Approved",
-        },
-        {
-            id: "t4",
-            date: "2026-01-30",
-            place: "Chester Hill Site",
-            startTime: "12:00",
-            endTime: "16:00",
-            status: "Rejected",
-        },
-    ]);
+    const [rows, setRows] = useState([]);
 
-    // Filters
-    const today = new Date();
-    const [year, setYear] = useState(String(today.getFullYear()));
-    const [month, setMonth] = useState(String(today.getMonth() + 1)); // 1-12
+    useEffect(() => {
+        async function shifts() {
 
-    const availableYears = useMemo(() => {
-        const set = new Set(rows.map((r) => String(new Date(r.date).getFullYear())));
-        return Array.from(set).sort();
-    }, [rows]);
-
-    const filtered = useMemo(() => {
-        return rows
-            .filter((r) => {
-                const d = new Date(r.date + "T00:00:00");
-                const y = String(d.getFullYear());
-                const m = String(d.getMonth() + 1);
-                return y === year && m === month;
-            })
-            .map((r) => {
-                const minutes = calcShiftMinutes(r.startTime, r.endTime);
-                return { ...r, minutes };
-            })
-            .sort((a, b) => (a.date > b.date ? -1 : 1));
-    }, [rows, year, month]);
-
-    const totals = useMemo(() => {
-        const totalMin = filtered.reduce((sum, r) => sum + r.minutes, 0);
-        const approvedMin = filtered
-            .filter((r) => r.status === "Approved")
-            .reduce((sum, r) => sum + r.minutes, 0);
-        const pendingMin = filtered
-            .filter((r) => r.status === "Pending")
-            .reduce((sum, r) => sum + r.minutes, 0);
-        return { totalMin, approvedMin, pendingMin };
-    }, [filtered]);
-
-    // Simple weekly grouping (ISO week-ish: uses local week boundaries)
-    const byWeek = useMemo(() => {
-        const map = new Map();
-        for (const r of filtered) {
-            const d = new Date(r.date + "T00:00:00");
-            const weekStart = new Date(d);
-            const day = weekStart.getDay(); // 0 Sun..6 Sat
-            const diff = (day + 6) % 7; // make Monday start (0)
-            weekStart.setDate(weekStart.getDate() - diff);
-
-            const key = weekStart.toISOString().slice(0, 10);
-            map.set(key, (map.get(key) || 0) + r.minutes);
+            if (!isAdmin) {
+                try {
+                    const getData = await axios.get(`${backendUrl}/api/shifts/viewShifts`, { withCredentials: true });
+                    setRows(getData.response.message)
+                }
+                catch (e) {
+                    console.log(e.data)
+                }
+            }
+            else {
+                try {
+                    const getData = await axios.get(`${backendUrl}/api/manager/shifts/viewAllWorkersShift`, { withCredentials: true });
+                    setRows(getData.data.message)
+                    console.log(getData.data.message)
+                }
+                catch (e) {
+                    console.log(e)
+                }
+            }
         }
-        return Array.from(map.entries())
-            .map(([weekStart, minutes]) => ({ weekStart, minutes }))
-            .sort((a, b) => (a.weekStart > b.weekStart ? -1 : 1));
-    }, [filtered]);
+
+        shifts()
+
+    }, [])
+
+    const approveWork = async (id) => {
+
+        try {
+            const approve = await axios.post(`${backendUrl}/api/manager/shifts/approveWorkerShift`, {
+                shiftId: id
+            }, { withCredentials: true })
+            toast.success("approved")
+        }
+        catch (e) {
+            console.log(e)
+        }
+    }
+
+    const rejectWork = async (id) => { 
+         try {
+            const approve = await axios.post(`${backendUrl}/api/manager/shifts/notApproveWorkerShift`, {
+                shiftId: id
+            }, { withCredentials: true })
+            toast.error("work rejected ")
+        }
+        catch (e) {
+            console.log(e)
+        }
+    }
+
+
 
     return (
         <div className="px-4 py-6">
@@ -167,29 +141,107 @@ export default function WorkingHours() {
                     </thead>
 
                     <tbody>
-                        {filtered.length === 0 ? (
+                        {rows.length === 0 ? (
                             <tr>
                                 <td className="px-5 py-6 text-sm text-gray-500" colSpan={7}>
                                     No shifts found for this month.
                                 </td>
                             </tr>
                         ) : (
-                            filtered.map((r) => {
-                                const { dayName, monthName, day, year } = formatDateParts(r.date);
+                            rows.map((r) => {
+                                const raw = r.clockIn;
+                                const clockOut = r ? r.clockOut : false
+
+                                const iso = raw
+                                    .replace(" ", "T")
+                                    .replace("+00", "Z");
+
+                                const clockOutIso = clockOut && clockOut
+                                    .replace(" ", "T")
+                                    .replace("+00", "Z");
+
+                                const date = new Date(iso);
+                                const clockOutDate = new Date(clockOutIso)
+
+
+                                const year = date.getUTCFullYear();      // 2026
+                                const month = date.getUTCMonth() + 1;    // 1 (January)
+                                const day = date.getUTCDate();           // 30
+
+                                const hours = date.getUTCHours();        // 15
+                                const minutes = date.getUTCMinutes();    // 10
+                                const seconds = date.getUTCSeconds();    // 54
+
+                                const clockOutHour = clockOutDate.getUTCHours();        // 15
+                                const clockOutMinute = clockOutDate.getUTCMinutes();    // 10
+                                const clockOutSecond = clockOutDate.getUTCSeconds();
+
                                 return (
                                     <tr key={r.id} className="border-t">
-                                        <td className="px-5 py-4 text-sm font-medium">{dayName}</td>
+                                        <td className="px-5 py-4 text-sm font-medium">{r.userName?r.userName:"Name not found"}</td>
                                         <td className="px-5 py-4 text-sm text-gray-700">
-                                            {monthName} {day}, {year}
+                                            {year} : {month} : {day}
                                         </td>
-                                        <td className="px-5 py-4 text-sm text-gray-700">{r.place}</td>
-                                        <td className="px-5 py-4 text-sm font-mono">{r.startTime}</td>
-                                        <td className="px-5 py-4 text-sm font-mono">{r.endTime}</td>
-                                        <td className="px-5 py-4 text-sm font-semibold">
-                                            {minutesToHoursLabel(r.minutes)}
-                                        </td>
+                                        <td className="px-5 py-4 text-sm text-gray-700">{r.workplaceId}</td>
+                                        <td className="px-5 py-4 text-sm font-mono">{hours}:{minutes}:{seconds} </td>
+                                        {clockOut ? <td className="px-5 py-4 text-sm font-mono">{clockOutHour}:{clockOutMinute}:{clockOutSecond}</td> : <td className="animate-pulse text-amber-600 font-semibold">
+                                            Pending
+                                        </td>}
+                                        {clockOut ? <td className="px-5 py-4 text-sm font-semibold">
+                                            {r.totalHours}
+                                        </td> : <td className="animate-pulse text-amber-600 font-semibold">
+                                            Pending
+                                        </td>}
                                         <td className="px-5 py-4">
-                                            <StatusBadge status={r.status} />
+                                            {
+                                                isAdmin ? <>
+
+                                                    {
+
+
+                                                        r.managerApprovalStatus === "approved" ? r.managerApprovalStatus :
+                                                        r.managerApprovalStatus === 'work rejected' ? r.managerApprovalStatus:
+
+
+                                                            <button onClick={() => rejectWork(r.id)}
+                                                                className="
+    inline-flex items-center justify-center gap-1
+    px-3 py-1.5 sm:px-4 sm:py-2
+    rounded-lg
+    text-xs sm:text-sm font-semibold
+    text-white
+    bg-gradient-to-r from-red-500 to-rose-600
+    shadow-md shadow-red-500/30
+    transition-all duration-200
+    hover:shadow-lg hover:shadow-red-500/40 hover:scale-[1.03]
+    active:scale-[0.95]
+    focus:outline-none focus:ring-2 focus:ring-red-500/40
+  "
+                                                            >
+                                                                Not Approve
+                                                            </button>
+                                                    }
+                                                    {isAdmin && r.managerApprovalStatus != 'approved' && <button onClick={() => approveWork(r.id)}
+
+                                                        className="
+    inline-flex items-center justify-center gap-1
+    px-3 py-1.5 sm:px-4 sm:py-2 ml-2
+    rounded-lg
+    text-xs sm:text-sm font-semibold
+    text-white
+    bg-gradient-to-r from-green-500 to-blue-600
+    shadow-md shadow-green-500/30
+    transition-all duration-200
+    hover:shadow-lg hover:shadow-red-500/40 hover:scale-[1.03]
+    active:scale-[0.95]
+    focus:outline-none focus:ring-2 focus:ring-green-500/40
+  "
+                                                    >
+                                                        Approve
+                                                    </button>}</> : r.managerApprovalStatus
+                                            }
+
+
                                         </td>
                                     </tr>
                                 );
@@ -201,12 +253,12 @@ export default function WorkingHours() {
 
             {/* Mobile cards */}
             <div className="mt-6 md:hidden space-y-3">
-                {filtered.length === 0 ? (
+                {rows.length === 0 ? (
                     <div className="bg-white rounded-2xl border shadow-sm p-4 text-sm text-gray-500">
                         No shifts found for this month.
                     </div>
                 ) : (
-                    filtered.map((r) => {
+                    rows.map((r) => {
                         const { dayName, monthName, day, year } = formatDateParts(r.date);
                         return (
                             <div key={r.id} className="bg-white rounded-2xl border shadow-sm p-4">

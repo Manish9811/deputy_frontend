@@ -3,8 +3,9 @@ import React, { useContext, useState } from "react";
 import { backendUrl } from "..";
 import { Context } from "../GlobalContext/GlobalContext";
 import { toast } from "react-toastify";
-
+import { Link, useNavigate  } from "react-router-dom";
 export default function Login() {
+    const nav = useNavigate()
     const [form, setForm] = useState({ email: "", password: "" });
     const { buttonDisabled, setButtonDisabled } = useContext(Context)
 
@@ -30,7 +31,8 @@ export default function Login() {
             );
 
 
-            console.log(loginUser);
+            nav('/')
+
 
             setButtonDisabled(false)
         }
@@ -86,6 +88,8 @@ export default function Login() {
                     >
                         {buttonDisabled ? "please wait...." : "Sign In"}
                     </button>
+
+                    <p className="text-center">Signup as a admin ? <Link to='/register' className="text-blue-400 underline"> Register</Link> </p>  
                 </div>
             </div>
         </div>

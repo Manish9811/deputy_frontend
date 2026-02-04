@@ -1,6 +1,12 @@
-import React, { useMemo, useState } from "react";
-
+import axios from "axios";
+import React, { useContext, useMemo, useState } from "react";
+import { backendUrl } from "..";
+import { toast } from "react-toastify";
+import { Link, useNavigate } from "react-router-dom";
+import { Context } from "../GlobalContext/GlobalContext";
 export default function Register() {
+  const nav = useNavigate();
+  const { buttonDisabled, setButtonDisabled } = useContext(Context)
   const [form, setForm] = useState({
     fullName: "",
     email: "",
@@ -10,6 +16,7 @@ export default function Register() {
     otp: "",
   });
 
+
   const [otpSent, setOtpSent] = useState(false);
   const [errors, setErrors] = useState({});
 
@@ -17,67 +24,44 @@ export default function Register() {
     setForm((p) => ({ ...p, [e.target.name]: e.target.value }));
   };
 
-  const validateBase = () => {
-    const e = {};
 
-    if (!form.fullName.trim()) e.fullName = "Full name is required";
-    if (!form.companyName.trim()) e.companyName = "Company name is required";
 
-    if (!form.email.trim()) e.email = "Email is required";
-    else if (!/^\S+@\S+\.\S+$/.test(form.email)) e.email = "Enter a valid email";
-
-    if (!form.password) e.password = "Password is required";
-    else if (form.password.length < 6) e.password = "Min 6 characters";
-
-    if (!form.confirmPassword) e.confirmPassword = "Confirm your password";
-    else if (form.password !== form.confirmPassword)
-      e.confirmPassword = "Passwords do not match";
-
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  };
-
-  const baseOk = useMemo(() => {
-    return (
-      form.fullName.trim() &&
-      form.companyName.trim() &&
-      /^\S+@\S+\.\S+$/.test(form.email) &&
-      form.password.length >= 6 &&
-      form.password === form.confirmPassword
-    );
-  }, [form]);
-
-  const sendOtp = (e) => {
-    e.preventDefault();
-    const ok = validateBase();
-    if (!ok) return;
-
-    // TODO: call your API to send OTP here
-    console.log("Send OTP to:", form.email);
-
-    setOtpSent(true);
-  };
-
-  const handleRegister = (e) => {
-    e.preventDefault();
-
-    const ok = validateBase();
-    if (!ok) return;
-
-    if (!otpSent) {
-      setErrors((p) => ({ ...p, otp: "Please send OTP first" }));
-      return;
-    }
-
-    if (!form.otp || form.otp.length !== 6) {
-      setErrors((p) => ({ ...p, otp: "Enter 6-digit OTP" }));
-      return;
+  const handleRegister = async (e) => {
+    e.preventDefault()
+    setButtonDisabled(true);
+    if (!form.fullName || !form.email || !form.companyName || !form.password || !form.confirmPassword) {
+      setButtonDisabled(false)
+      return toast.error("All fields required")
     }
 
     setErrors({});
 
     // TODO: verify OTP + register via API
-    console.log("Register submit:", form);
+
+
+    try {
+      const sendDataToServer = await axios.post(`${backendUrl}/api/auth/register`, {
+        name: form.fullName, email: form.email, password: form.password, workLocation: form.companyName, userInputOtp: form.otp
+
+
+      }, { withCredentials: true });
+      setOtpSent(true)
+      if (sendDataToServer?.data.message == 'Registeration successfull') {
+        nav('/login')
+        setButtonDisabled(false)
+        return toast.success('register success');
+
+      }
+
+      toast.success("Otp send please check your email")
+    }
+    catch (e) {
+      setButtonDisabled(false)
+
+      // console.log(e.response.data.message)
+      toast.error(e.response.data.message ? e.response.data.message : "error occured please try again later")
+    }
+
   };
 
   return (
@@ -164,19 +148,7 @@ export default function Register() {
             )}
           </div>
 
-          {/* Send OTP button */}
-          <button
-            onClick={sendOtp}
-            type="button"
-            disabled={!baseOk}
-            className={`w-full rounded-xl py-2.5 font-medium transition ${
-              baseOk
-                ? "bg-gray-900 text-white hover:bg-black"
-                : "bg-gray-200 text-gray-500 cursor-not-allowed"
-            }`}
-          >
-            {otpSent ? "OTP Sent ✅" : "Send OTP"}
-          </button>
+
 
           {/* OTP field appears only after OTP is sent */}
           {otpSent && (
@@ -197,12 +169,17 @@ export default function Register() {
           )}
 
           <button
+            disabled={buttonDisabled}
             type="submit"
             className="w-full rounded-xl bg-blue-600 text-white py-2.5 font-medium hover:bg-blue-700 transition"
           >
-            Create account
+            {buttonDisabled ? "Please wait ....." : "Create account"}
           </button>
+
         </form>
+
+        <p className="text-center mt-2">Already with us ? <Link to='/login' className="text-blue-400 underline"> Login here </Link> </p>
+
       </div>
     </div>
   );

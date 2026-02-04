@@ -1,10 +1,12 @@
+import { useContext } from "react";
 import { Navigate, Outlet } from "react-router-dom";
+import { Context } from "./GlobalContext";
 
 export function PublicRoute({ children }) {
-  const session = localStorage.getItem("session");
+  const {isLogin} = useContext(Context)
 
-  if (session) {
-    return <Navigate to="/dashboard" replace />;
+  if (isLogin) {
+    return <Navigate to="/" replace />;
   }
 
   return children;
